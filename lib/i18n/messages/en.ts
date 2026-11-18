@@ -210,7 +210,6 @@ export const enLocale: LocalePlugin = {
     "sideChat.error.subagent": "A sub-agent session cannot start a side chat",
     "sideChat.error.side": "A side chat cannot start another side chat",
     "agentSwitcher.sideChat": "Side chat",
-
     "codemode.calls": "Tool calls",
     "codemode.callCount": "{count} calls",
     "codemode.callCountOne": "1 call",
@@ -789,8 +788,6 @@ export const enLocale: LocalePlugin = {
     "chat.loadEarlier": "Scroll up to load earlier messages",
     "chat.scrollToLatest": "Scroll to latest",
     "chat.extensionRequest": "extension request",
-    "chat.collapseRequest": "Collapse request",
-    "chat.expandRequest": "Expand request",
     "chat.proposedChanges": "Proposed changes",
     "chat.previewLoading": "Computing preview…",
     "chat.noChanges": "No changes",

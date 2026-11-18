@@ -36,7 +36,12 @@ function firstLine(text: string): string {
 
 function clip(text: string, max: number): string {
   const t = text.trim();
-  return t.length > max ? `${t.slice(0, max)}…` : t;
+  if (t.length <= max) return t;
+  // #1643 as upstream fixed it in tool-fields' clip: a cut between the two units
+  // of a surrogate pair renders as U+FFFD, so the boundary backs off one unit
+  // when it would split an astral character.
+  const last = t.charCodeAt(max - 1);
+  return `${t.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max)}…`;
 }
 
 function plural(n: number, word: string): string {

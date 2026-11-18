@@ -58,7 +58,8 @@ function rememberForm(toolCallId: string, form: FormState): void {
 
 /** Enter with no modifier and no IME composition: the key that picks, then moves on. */
 function isPlainEnter(event: KeyboardEvent): boolean {
-  return event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && !event.nativeEvent.isComposing;
+  // keyCode 229 too (#1670): some browsers report the IME-confirming Enter without isComposing.
+  return event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229;
 }
 
 const DIALOG_MAX_HEIGHT = "min(60vh, 520px)";
@@ -375,7 +376,7 @@ export function AskUserQuestionDialog({ request, sessionId, waitingCount }: {
             else updateDraft(index, (previous) => ({ ...previous, note: text }));
           }}
           onKeyDown={(event) => {
-            if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+            if (event.key !== "Escape" || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
             event.preventDefault();
             event.stopPropagation();
             closeNote(index);
@@ -551,7 +552,7 @@ export function AskUserQuestionDialog({ request, sessionId, waitingCount }: {
       aria-labelledby={titleId}
       data-ask-user-dialog
       onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) return;
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
         if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();

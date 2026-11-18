@@ -789,8 +789,6 @@ export const zhTWLocale: LocalePlugin = {
     "chat.loadEarlier": "向上捲動以載入較早的訊息",
     "chat.scrollToLatest": "回到最新訊息",
     "chat.extensionRequest": "擴充功能請求",
-    "chat.collapseRequest": "折疊請求",
-    "chat.expandRequest": "展開請求",
     "chat.proposedChanges": "待確認的變更",
     "chat.previewLoading": "正在計算預覽…",
     "chat.noChanges": "無變更",

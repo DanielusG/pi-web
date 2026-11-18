@@ -789,8 +789,6 @@ export const zhCNLocale: LocalePlugin = {
     "chat.loadEarlier": "向上滚动以加载更早的消息",
     "chat.scrollToLatest": "回到最新消息",
     "chat.extensionRequest": "扩展请求",
-    "chat.collapseRequest": "折叠请求",
-    "chat.expandRequest": "展开请求",
     "chat.proposedChanges": "待确认的更改",
     "chat.previewLoading": "正在计算预览…",
     "chat.noChanges": "无更改",
