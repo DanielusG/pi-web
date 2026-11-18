@@ -288,7 +288,9 @@ function readProjectFile(cwd: string, allowedRoots: Set<string>): { info: McpCon
 function parseConfigText(info: McpConfigFileInfo, text: string): [name: string, value: unknown][] {
   let parsed: unknown;
   try {
-    // No byte-order mark is stripped: the SDK does not strip one either.
+    // No byte-order mark is stripped here: pi's loader strips one before parsing
+    // (pi 1.5 `stripBom` in its MCP config loader), so a BOM-saved file loads in
+    // the CLI and fails here — AGENTS.md "Pending cleanups" records the difference.
     parsed = JSON.parse(text);
   } catch (error) {
     problem(info, "unparsable", jsonErrorMessage(error, text));

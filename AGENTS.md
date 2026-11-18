@@ -44,6 +44,10 @@ Fix a bug at its cause, reasoning from first principles and established best pra
 
 ## File Map
 
+Each route's methods and parameters, and the files the topic notes rely on; code not
+mapped here is found by name (`ls lib components hooks`) and through those notes' file
+lists.
+
 ```
 app/
   manifest.webmanifest/route.ts  GET the PWA manifest (upstream moved app/manifest.ts into this route at v0.15.0)
@@ -91,7 +95,7 @@ app/api/
   mcp/sign-in/route.ts             POST { scope, name, cwd? } start or join an OAuth sign-in
   mcp/sign-in/[flowId]/route.ts    GET flow state (polled) | POST { redirectUrl } | DELETE cancel
   project-trust/route.ts           GET trust status + project .pi/mcp.json servers (files only) | POST trust, rebuild the cwd's wrappers
-  tools/settings/route.ts          GET/PUT defaultTools switches: PowerShell (Windows), Code mode automatic/always; codemode.mode, codemode.inlineBudget
+  tools/settings/route.ts          GET/PUT defaultTools switches: PowerShell (Windows), built-in tools one by one (#1611), Code mode automatic/always; codemode.mode, codemode.inlineBudget
   cache-miss-notices/route.ts      GET/PUT pi's global showCacheMissNotices (Settings › General)
   models/route.ts                  GET ?cwd= { models, modelList, defaultModel, … }
   models/enabled/route.ts          GET/PUT enabledModels switches
@@ -147,6 +151,7 @@ lib/
   sidebar-prefs.ts          per-browser sidebar tab, group expand choices, archive folds, pinned-section collapse, files-section fold, changed files as list or tree, folders found outside git
   browser-flag.ts           a per-browser localStorage flag, off unless saved on, never throws (minimap preview lock, Agents strip lock)
   agent-strip-lock.ts       the Agents strip's lock choice: the locked strip also shows on a parent holding subagents or side chats (#1681)
+  minimap-preview-lock.ts   the minimap's preview lock choice over browser-flag (ChatMinimap remounts per session)
   sidebar-actions.ts        session row menu entries, a project group's name entries and rename request, fork refusal messages, delete-all requests
   session-links.ts          same-instance links: a session's (?session=<id>), a fresh composer's (?cwd=<dir>); the plain-click rule the sidebar keeps in the page
   new-session-context.ts    client-safe: what the project/worktree pickers show (project, worktrees, project list), lag-safe contextForCwd, the directory a group's + and Open in new tab use
@@ -388,12 +393,16 @@ Design decisions and traps live in `docs/agents/`, one note per area. Read every
   `docs/docker.md`, which says the same for the GHCR images (`:latest` and the major/minor tags
   published by that workflow). Those two docs now describe a pipeline this fork does not ship, so
   anything here is published by hand; keep the deletion, and expect the docs to keep pointing at the
-  missing workflow. (`demo-pages.yml` had already been dropped with `demo/`; at v0.15.0 upstream
+  missing workflow. The four READMEs claim the same now: `README.md` and `docs/README.{zh-CN,ja,ru}.md`
+  each say every release publishes an image to `ghcr.io/agegr/pi-web` (the English line predates the
+  range; the translated three took it from upstream at #1680 in v0.17.0), so those sentences point at
+  the missing workflow too. (`demo-pages.yml` had already been dropped with `demo/`; at v0.15.0 upstream
   edited `publish.yml` (`2bf9c6e5`: one Release workflow per tag) and `demo-pages.yml`, and added
   then removed `container.yml` in the same range, so each edit came as a modify/delete conflict and
   both files were dropped again.)
 - **`app/settings.css` was never retuned to the fork's tokens**: it still carries 16 hardcoded
-  `#ef4444` rules (upstream's v0.12.2 Settings changes added one to the 15 the fork left). Only
+  `#ef4444` rules (upstream's v0.12.2 Settings changes added one to the 15 the fork left), plus seven
+  `#d97706` and three `#16a34a` hardcodings beside them. Only
   `.skill-instructions-status.is-error` moved to `var(--danger)` at the v0.12.0 merge, because it
   sat beside inline `var(--danger)` uses in the same component. Retuning the rest is a separate
   choice — `app/settings.css` has no test asserting token forms.
