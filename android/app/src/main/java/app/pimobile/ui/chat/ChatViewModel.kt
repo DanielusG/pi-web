@@ -418,16 +418,21 @@ class ChatViewModel(
     fun hasAsr(): Boolean = api.config.asrUrl.isNotBlank()
 
     /**
-     * Start dictation: [onToken] receives each transcribed token on the main thread,
-     * anchored by the caller into the draft. Failures surface through [state].error.
+     * Start dictation: [onReady] fires once the server accepts audio (the composer's halo),
+     * [onToken] receives each transcribed token on the main thread, anchored by the caller
+     * into the draft. Failures surface through [state].error.
      */
-    fun startDictation(onToken: (String) -> Unit) {
+    fun startDictation(onReady: () -> Unit, onToken: (String) -> Unit) {
         val base = api.config.asrUrl
         if (base.isBlank() || asr != null) return
         val client = AsrClient(context, base)
         asr = client
-        _state.update { it.copy(dictating = true) }
         client.start(
+            // Dictating starts here, not on the press: the halo must mean "speak now".
+            onReady = {
+                _state.update { it.copy(dictating = true) }
+                onReady()
+            },
             onToken = onToken,
             onFinished = {
                 asr = null
@@ -441,8 +446,15 @@ class ChatViewModel(
         asr?.stop()
     }
 
+    /** Release before the server was ready: nothing was recorded, so send no "stop". */
+    fun cancelDictation() {
+        asr?.cancel()
+    }
+
     override fun onCleared() {
-        asr?.stop()
+        // cancel() delegates to stop() once the server was ready, so a flushed transcript
+        // is never lost; before ready it just drops socket and mic.
+        asr?.cancel()
         // Unsent documents' cache copies; a send in flight deletes its own once delivered.
         _state.value.files.forEach { it.file.delete() }
         super.onCleared()

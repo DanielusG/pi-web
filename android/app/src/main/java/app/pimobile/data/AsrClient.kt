@@ -53,6 +53,7 @@ class AsrClient(private val context: Context, private val asrBaseUrl: String) {
     private var audioThread: Thread? = null
     private var focusRequest: AudioFocusRequest? = null
 
+    private var cbReady: (() -> Unit)? = null
     private var cbToken: ((String) -> Unit)? = null
     private var cbFinished: ((String?) -> Unit)? = null
     private var cbError: ((String) -> Unit)? = null
@@ -66,13 +67,23 @@ class AsrClient(private val context: Context, private val asrBaseUrl: String) {
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
 
-    /** Connect and start a dictation session. Returns false if one is already running. */
+    /**
+     * Connect and start a dictation session. Returns false if one is already running.
+     *
+     * [onReady] fires once the server has accepted the session and the microphone is open:
+     * only from then on audio may be sent. Opening the microphone earlier would let an
+     * "audio" frame reach the server before our "start" (OkHttp flushes frames enqueued
+     * during the handshake right before onOpen runs), and the server answers that with a
+     * fatal "No active session" error.
+     */
     fun start(
+        onReady: () -> Unit,
         onToken: (String) -> Unit,
         onFinished: (String?) -> Unit,
         onError: (String) -> Unit,
     ): Boolean {
         if (webSocket != null) return false
+        cbReady = onReady
         cbToken = onToken
         cbFinished = onFinished
         cbError = onError
@@ -97,7 +108,16 @@ class AsrClient(private val context: Context, private val asrBaseUrl: String) {
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     val msg = runCatching { JSONObject(text) }.getOrNull() ?: return
                     when (msg.optString("type")) {
-                        "ready" -> readyReceived = true
+                        // The microphone opens here, never before: see start()'s note.
+                        "ready" -> {
+                            readyReceived = true
+                            // Post to the main thread: the caller mutates Compose state.
+                            mainHandler.post {
+                                if (finished || recorder != null) return@post
+                                cbReady?.invoke()
+                                startAudio()
+                            }
+                        }
                         // Post to the main thread: the caller mutates Compose state.
                         "text" -> mainHandler.post { onToken(msg.optString("text")) }
                         "done" -> finish(msg.optString("full_text"))
@@ -110,16 +130,27 @@ class AsrClient(private val context: Context, private val asrBaseUrl: String) {
                 }
             },
         )
-        startAudio()
         // The session never became ready: the server is down or the model failed to load.
         mainHandler.postDelayed({
             if (!readyReceived && !finished) fail("ASR server did not respond")
         }, 3000)
-        // Safety: never hold the mic longer than this (e.g. a lost release event).
+        // Safety: never hold the session (or, once ready, the mic) longer than this.
+        // cancel() sends "stop" only when the server was ready, so an idle socket is
+        // simply dropped instead of provoking another "stop without session".
         mainHandler.postDelayed({
-            if (!finished) stop()
+            if (!finished) cancel()
         }, MAX_SESSION_MS)
         return true
+    }
+
+    /**
+     * Abandon the session without a "stop": used when the press ends before the server
+     * was ready, so nothing was recorded. A "stop" sent without a session would be the
+     * same ordering mistake that opening the microphone early used to cause.
+     */
+    fun cancel() {
+        // Once ready, a release still deserves the flushed transcript.
+        if (readyReceived) stop() else finish(null)
     }
 
     /** End the session: the server flushes the held-back tokens, then `done` arrives. */
@@ -136,6 +167,7 @@ class AsrClient(private val context: Context, private val asrBaseUrl: String) {
     // --- audio ---
 
     private fun startAudio() {
+        if (finished || recorder != null) return
         val minBuf = AudioRecord.getMinBufferSize(
             SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
         )

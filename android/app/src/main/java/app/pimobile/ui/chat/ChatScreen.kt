@@ -285,9 +285,13 @@ fun ChatScreen(
     }
 
     fun startVoiceDictation() {
-        dictationAnchor = draft.selection.min
+        // The anchor is taken at ready, not at press: before then no token can arrive.
+        dictationAnchor = -1
         dictationLen = 0
-        vm.startDictation { token ->
+        vm.startDictation(onReady = {
+            dictationAnchor = draft.selection.min
+            dictationLen = 0
+        }) { token ->
             val d = draft
             if (dictationAnchor < 0) return@startDictation
             if (dictationLen == 0) {
@@ -326,6 +330,8 @@ fun ChatScreen(
 
     fun onVoiceCancel() {
         voicePressHeld = false
+        // Released before the server was ready: close socket and mic, send no "stop".
+        vm.cancelDictation()
     }
 
     startVoiceRef = { startVoiceDictation() }
