@@ -123,11 +123,13 @@ It has **not yet been tested against a real pi-web with a real model.**
   - Thumbnails with a remove badge. Images are sent with `prompt`, also while steering.
   - A dismissible warning appears when the selected model doesn't list `image` input.
   - User messages show their images; tap one for a full-screen preview.
-- **Voice dictation:** long-press the send button to dictate (WhatsApp-style); while
-  dictating, a soft red halo glows around the composer (the send button itself stays
-  unchanged). Tokens from the Nemotron ASR server stream into the input live at the
-  cursor position. Release to stop and flush the trailing tokens; the text stays
-  editable. Tap sends as usual; a quick tap while dictating stops the dictation.
+- **Voice dictation:** long-press the send button to dictate (WhatsApp-style). The soft
+  red halo around the composer appears only once the server has accepted the session —
+  it is the "speak now" cue, so a syllable said before it is not recorded. Tokens from
+  the Nemotron ASR server stream into the input live at the cursor position. Release to
+  stop and flush the trailing tokens; the text stays editable. Tap sends as usual; a
+  quick tap while dictating stops the dictation, and releasing before the halo appears
+  ends the session with nothing recorded.
   - Server URL is a setting ("Voice input (ASR)", default `ws://192.168.1.11:8000/ws`,
     empty disables the feature). Language is `it-IT`.
   - Needs the `RECORD_AUDIO` permission, requested on first use.
@@ -279,7 +281,8 @@ app/src/main/java/app/pimobile/
   data/Settings.kt         DataStore server config (incl. ASR URL for dictation,
                            TTS config), last cwd and assistant project
   data/AsrClient.kt        voice dictation: OkHttp WebSocket + AudioRecord 16 kHz mono
-                           to the Nemotron ASR server (start/audio/stop protocol)
+                           to the Nemotron ASR server (start/audio/stop protocol; the
+                           mic opens on the server's "ready", never before)
   data/TtsClient.kt        TTS streaming request builder (OpenAI-compatible /v1/audio/speech)
   data/TtsText.kt          markdown sanitizer for speech (drops code fences, markers)
   data/TtsPlayer.kt        app-level TTS coordinator, MediaController binding, UI state

@@ -175,6 +175,26 @@ the existing path (`ImageAttachments`: compression, EXIF, limits). Documents tak
   dismisses it through to what lies below (it opened a bubble's image), so the tap hides the
   keyboard and the menu opens when the IME inset reaches 0 (about 300 ms; 1 s at most).
 
+## Voice dictation (`data/AsrClient.kt`)
+Long-press the send button to dictate against the Nemotron streaming ASR server (`start`, then
+`audio` frames, then `stop`; the server flushes and answers `done`). Two ordering rules are
+load-bearing — both were learned from the same failure:
+- **The microphone opens on the server's `ready`, never before.** OkHttp flushes frames enqueued
+during the handshake right before `onOpen` runs (`RealWebSocket.initReaderAndWriter` then the
+listener), so a mic opened at `start()` put an `audio` frame on the wire before our own `start`.
+The server answers that with a fatal `No active session. Send 'start' first.`, which the client
+surfaces and closes on — dictation died before the first syllable. Routing over NetBird (higher
+handshake latency than loopback, so the first 100 ms block always landed in that window) made it
+reproducible: 19 of 25 phone sessions in the journal died that way, none of 58 loopback ones.
+- **`cancel()` sends no `stop`** when `ready` never arrived: a `stop` with no session is the same
+out-of-order message. Once `ready` came, `cancel()` delegates to `stop()`, so a release that
+arrives late still keeps the flushed transcript.
+
+The composer's red halo reads `state.dictating`, which `ChatViewModel.startDictation` sets in
+`onReady` — so the halo means "the server accepts audio, speak now", not "a finger is down".
+A release before `ready` runs `onVoiceCancel` → `cancelDictation()`, which drops socket and mic
+with nothing recorded.
+
 ## Session search (`lib/session-find.ts`)
 `GET /api/sessions/find?q=&project=&sort=recent|relevance&limit=` searches every session the way
 pi's `/resume` selector does; the app's list has a search mode on top of it
