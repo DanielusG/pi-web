@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "@/hooks/useI18n";
-import { countRunningSubagents, sideChatTitle } from "@/lib/session-family";
+import { countSubagentActivity, sideChatTitle } from "@/lib/session-family";
 import type { SessionUsageSummary } from "@/lib/session-stats";
 import { formatActiveDuration, formatCompactCount, formatCostShort } from "@/lib/session-stats-format";
 import type { SessionInfo, SubagentSessionStatus } from "@/lib/types";
@@ -14,6 +14,8 @@ interface Props {
   subagents: SessionInfo[];
   selectedSessionId: string;
   runningSessionIds: ReadonlySet<string>;
+  /** Running members parked on a blocking dialog: shown as waiting instead of running. */
+  awaitingInputSessionIds: ReadonlySet<string>;
   onSelectSession: (session: SessionInfo) => void;
   /** Subagents with a viewer tab in the open right panel. */
   openSubagentTabIds: ReadonlySet<string>;
@@ -161,6 +163,15 @@ export function statusColor(status: SubagentSessionStatus): string {
   return "var(--text-dim)";
 }
 
+/**
+ * The sidebar's awaiting marker (`.session-tree-awaiting`, `app/sidebar.css`): a 6px amber dot
+ * breathing an outline, in the spinner's place, so a parked run reads the same in both lists.
+ * Decorative, as the spinner is: the row's word and the chip's title say what it means.
+ */
+export function AwaitingDot() {
+  return <span className="session-tree-awaiting" aria-hidden="true" />;
+}
+
 export function StatusIcon({ status }: { status: SubagentSessionStatus }) {
   if (status === "running" || status === "starting") {
     return (
@@ -197,6 +208,7 @@ function AgentRow({
   sideTitle,
   selected,
   running,
+  awaiting,
   usage,
   onSelect,
   tabShown,
@@ -213,6 +225,8 @@ function AgentRow({
   sideTitle?: string;
   selected: boolean;
   running: boolean;
+  /** A running member parked on a dialog: the row says waiting, in the sidebar's amber. */
+  awaiting: boolean;
   usage?: SessionUsageSummary;
   onSelect: () => void;
   tabShown?: boolean;
@@ -227,8 +241,7 @@ function AgentRow({
   const { locale, t } = useI18n();
   const relation = session.relation?.kind === "subagent" ? session.relation : null;
   const side = session.relation?.kind === "side";
-  const status: SubagentSessionStatus = running ? "running" : relation?.status ?? "completed";
-  const primary = main ? t("agentSwitcher.main") : side ? sideTitle ?? t("agentSwitcher.sideChat") : subagentTitle(session);
+  const status: SubagentSessionStatus = running ? "running" : relation?.status ?? "completed";  const primary = main ? t("agentSwitcher.main") : side ? sideTitle ?? t("agentSwitcher.sideChat") : subagentTitle(session);
   const profile = side ? t("agentSwitcher.sideChat") : relation?.profile ?? t("agentSwitcher.subagent");
   const modelId = usage?.model?.modelId;
   const thinkingLevel = usage?.thinkingLevel && usage.thinkingLevel !== "off" ? usage.thinkingLevel : undefined;
@@ -326,8 +339,13 @@ function AgentRow({
           </span>
           {hasUsage(usage) && <UsageLine usage={usage} style={{ marginTop: 3 }} />}
         </span>
-        <span style={{ display: "flex", alignItems: "center", gap: 6, color: (main || side) && !running ? "var(--text-dim)" : statusColor(status), fontSize: 11, whiteSpace: "nowrap" }}>
-          {(main || side) && !running ? (
+        <span style={{ display: "flex", alignItems: "center", gap: 6, color: awaiting ? "var(--warning)" : (main || side) && !running ? "var(--text-dim)" : statusColor(status), fontSize: 11, whiteSpace: "nowrap" }}>
+          {awaiting ? (
+            <>
+              <AwaitingDot />
+              <span>{t("agentSwitcher.status.waiting")}</span>
+            </>
+          ) : (main || side) && !running ? (
             selected ? t("agentSwitcher.current") : null
           ) : (
             <>
@@ -406,7 +424,7 @@ function RowSideButton({ title, pressed, danger, disabled, onClick, children }: 
   );
 }
 
-export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, runningSessionIds, onSelectSession, openSubagentTabIds, onToggleSubagentTab, onNewSideChat, onDeleteSideChat }: Props) {
+export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, runningSessionIds, awaitingInputSessionIds, onSelectSession, openSubagentTabIds, onToggleSubagentTab, onNewSideChat, onDeleteSideChat }: Props) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
   const [newSideChatPending, setNewSideChatPending] = useState(false);
@@ -437,11 +455,15 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
     if (error) setDeleteSideChatError(t("sidebar.deleteFailed", { error }));
   };
   const sortedSubagents = useMemo(() => [...subagents].sort((a, b) => {
+    // A parked run needs a person: it sits above the runs still working (as the Android bar does).
+    const aAwaiting = awaitingInputSessionIds.has(a.id);
+    const bAwaiting = awaitingInputSessionIds.has(b.id);
+    if (aAwaiting !== bAwaiting) return aAwaiting ? -1 : 1;
     const aRunning = runningSessionIds.has(a.id);
     const bRunning = runningSessionIds.has(b.id);
     if (aRunning !== bRunning) return aRunning ? -1 : 1;
     return b.modified.localeCompare(a.modified);
-  }), [runningSessionIds, subagents]);
+  }), [awaitingInputSessionIds, runningSessionIds, subagents]);
   const normalizedQuery = query.trim().toLowerCase();
   const visibleSubagents = normalizedQuery
     ? sortedSubagents.filter((session) => {
@@ -451,7 +473,7 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
           .some((value) => value?.toLowerCase().includes(normalizedQuery));
       })
     : sortedSubagents;
-  const runningCount = countRunningSubagents(subagents, runningSessionIds);
+  const activity = countSubagentActivity(subagents, runningSessionIds, awaitingInputSessionIds);
   const familyIds = useMemo(() => [rootSession.id, ...subagents.map((session) => session.id)], [rootSession.id, subagents]);
   const runningKey = familyIds.filter((id) => runningSessionIds.has(id)).join(",");
   const usage = useAgentUsage(familyIds, runningKey);
@@ -509,9 +531,14 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
                 <UsageLine usage={familyUsage} />
               </span>
             )}
-            {runningCount > 0 && (
+            {activity.running > 0 && (
               <span style={{ color: "var(--accent)", fontSize: 11, whiteSpace: "nowrap" }}>
-                {t("agentSwitcher.runningCount", { count: runningCount })}
+                {t("agentSwitcher.runningCount", { count: activity.running })}
+              </span>
+            )}
+            {activity.waiting > 0 && (
+              <span style={{ color: "var(--warning)", fontSize: 11, whiteSpace: "nowrap" }}>
+                {t("agentSwitcher.waitingCount", { count: activity.waiting })}
               </span>
             )}
           </span>
@@ -538,6 +565,7 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
             main
             selected={rootSession.id === selectedSessionId}
             running={runningSessionIds.has(rootSession.id)}
+            awaiting={awaitingInputSessionIds.has(rootSession.id)}
             usage={usage[rootSession.id]}
             onSelect={() => onSelectSession(rootSession)}
             onNewSideChat={handleNewSideChat}
@@ -555,6 +583,7 @@ export function AgentSessionPanel({ rootSession, subagents, selectedSessionId, r
               sideTitle={session.relation?.kind === "side" ? sideChatTitle(session, t("agentSwitcher.sideChat"), subagents) : undefined}
               selected={session.id === selectedSessionId}
               running={runningSessionIds.has(session.id)}
+              awaiting={awaitingInputSessionIds.has(session.id)}
               usage={usage[session.id]}
               onSelect={() => onSelectSession(session)}
               tabShown={openSubagentTabIds.has(session.id)}

@@ -146,6 +146,25 @@ export function countRunningSubagents(
   return subagents.filter((session) => runningSessionIds.has(session.id)).length;
 }
 
+/**
+ * A family's agents split as the Agents lists count them: the runs still working and the runs
+ * parked on a blocking dialog. The server's awaiting set is a subset of the running one, so a
+ * parked run is counted as waiting only; the two numbers add up to the family's active runs.
+ */
+export function countSubagentActivity(
+  subagents: readonly SessionInfo[],
+  runningSessionIds: ReadonlySet<string>,
+  awaitingSessionIds: ReadonlySet<string>,
+): { running: number; waiting: number } {
+  let running = 0;
+  let waiting = 0;
+  for (const session of subagents) {
+    if (awaitingSessionIds.has(session.id)) waiting += 1;
+    else if (runningSessionIds.has(session.id)) running += 1;
+  }
+  return { running, waiting };
+}
+
 /** The top bar's Agents badge: how many run while any does, else how many there are. */
 export function getAgentsBadge(
   subagents: readonly SessionInfo[],

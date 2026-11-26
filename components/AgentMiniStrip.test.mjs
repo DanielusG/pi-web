@@ -32,9 +32,9 @@ const members = [
   session("s", "2026-01-04T00:00:00.000Z", { kind: "side", parentSessionId: "main" }),
 ];
 
-function render(selectedSessionId, locked = false) {
+function render(selectedSessionId, locked = false, awaiting = new Set()) {
   return renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(AgentMiniStrip, {
-    rootSession: root, members, selectedSessionId, runningSessionIds: new Set(["b"]), onSelectSession() {}, locked, onToggleLock() {},
+    rootSession: root, members, selectedSessionId, runningSessionIds: new Set(["b"]), awaitingInputSessionIds: awaiting, onSelectSession() {}, locked, onToggleLock() {},
   })));
 }
 
@@ -73,4 +73,15 @@ test("locked on the main agent, the Main agent chip is the current one", () => {
   assert.deepEqual(buttons.map((tag) => /aria-current="true"/.test(tag)), [true, false, false, false, false]);
   assert.deepEqual(buttons.map((tag) => /tabindex="0"/.test(tag)), [true, false, false, false, false]);
   assert.match(buttons[0], /title="Main agent"/);
+});
+
+test("a chip whose run is parked on a dialog shows the awaiting dot and says Waiting", () => {
+  const html = render("b", false, new Set(["b"]));
+  const chip = [...html.matchAll(/<button[^>]*>.*?<\/button>/g)].map(([tag]) => tag).find((tag) => tag.includes(">Plan<"));
+  assert.ok(chip, "the parked chip is rendered");
+  // The sidebar's amber dot, and no spinner beside it.
+  assert.match(chip, /<span class="session-tree-awaiting" aria-hidden="true"><\/span>/);
+  assert.doesNotMatch(chip, /animate-spin/);
+  // The tooltip says waiting, where a working run says running.
+  assert.match(chip, /title="Plan · plan · Waiting"/);
 });

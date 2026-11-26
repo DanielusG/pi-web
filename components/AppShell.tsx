@@ -189,6 +189,15 @@ export function AppShell() {
       return ids;
     });
   }, []);
+  // The running sessions parked on an extension's dialog, from the sidebar's same poll: the
+  // agent lists show those in the spinner's place, as the sidebar's own rows do.
+  const [awaitingInputSessionIds, setAwaitingInputSessionIds] = useState<Set<string>>(() => new Set());
+  const handleAwaitingInputSessionIdsChange = useCallback((ids: Set<string>) => {
+    setAwaitingInputSessionIds((previous) => {
+      if (previous.size === ids.size && [...ids].every((id) => previous.has(id))) return previous;
+      return ids;
+    });
+  }, []);
   const agentsBadge = activeSessionFamily ? getAgentsBadge(activeSessionFamily.subagents, runningSessionIds) : null;
   const agentsButtonLabel = agentsBadge?.running
     ? translate("agentSwitcher.titleRunning", { count: agentsBadge.count })
@@ -1619,6 +1628,7 @@ export function AppShell() {
         onBackgroundTaskDone={handleBackgroundTaskDone}
         hiddenFinishedSessionIds={hiddenFinishedSessionIds}
         onRunningSessionIdsChange={handleRunningSessionIdsChange}
+        onAwaitingInputSessionIdsChange={handleAwaitingInputSessionIdsChange}
         onSessionsChange={handleSessionsChange}
       />
       <div style={{ padding: "8px", flexShrink: 0, display: "flex", justifyContent: "space-between", gap: 4 }}>
@@ -2440,6 +2450,7 @@ export function AppShell() {
                   subagents={activeSessionFamily.subagents}
                   selectedSessionId={selectedSession.id}
                   runningSessionIds={runningSessionIds}
+                  awaitingInputSessionIds={awaitingInputSessionIds}
                   // A pick closes the switcher, so the strip (where it shows) takes over at once.
                   onSelectSession={(session) => {
                     setActiveTopPanel(null);
@@ -2676,6 +2687,7 @@ export function AppShell() {
             members={agentStripMembers}
             selectedSessionId={selectedSession.id}
             runningSessionIds={runningSessionIds}
+            awaitingInputSessionIds={awaitingInputSessionIds}
             onSelectSession={handleSelectSession}
             locked={agentStripLocked}
             onToggleLock={handleToggleAgentStripLock}
