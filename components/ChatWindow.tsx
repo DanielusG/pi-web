@@ -23,6 +23,9 @@ import { MarkdownBody } from "./MarkdownBody";
 import { ChatInput, getUserMessageDraftImages, getUserMessageText, type ChatInputHandle } from "./ChatInput";
 import { ChatMinimap, useMessageRefs } from "./ChatMinimap";
 import { ExtensionStatusBar } from "./ExtensionStatusBar";
+import { SpeechBar } from "./SpeechBar";
+import type { SpeechController } from "@/hooks/useSpeechPlayer";
+import { useSpeechAvailability } from "@/hooks/useSpeechSettings";
 import { AskUserQuestionDialog, type PendingAskUserQuestion } from "./AskUserQuestionDialog";
 import { ASK_USER_QUESTION_TOOL_NAME, isAskUserPendingDetails } from "@/lib/ask-user-question";
 import { AnsiText } from "./AnsiText";
@@ -101,6 +104,8 @@ interface Props {
    *  a non-active workspace can still ring. */
   soundEnabled?: boolean;
   onSoundToggle?: () => void;
+  /** Listen's player and bar: the page's, so every chat shares one (AppShell). */
+  speech?: SpeechController;
   playDoneSound?: () => void;
   unlockAudio?: () => void;
   /** Keeps the completion sound's audio running until the returned release is called. */
@@ -261,7 +266,7 @@ function ProcessDetailsGroup({ messageCount, toolCallCount, durationMs, cacheMis
   );
 }
 
-export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, onSideSession, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onDebugSnapshotReaderChange, onSessionStatsChange, onSessionStatsPanelOpen, onOpenSettings, onContextUsageChange, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio }: Props) {
+export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initialScrollPosition, onScrollPositionChange, sessionRunning, newSessionCwd, newSessionDraftKey, newSessionContextBar, initialNewSessionChoices, onNewSessionChoicesChange, onAgentEnd, onSessionEnded, onToolEnd, onAttentionNeeded, onSessionCreated, onSessionForked, panel = false, onSideSession, modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSystemToolsChange, onSystemInfoLoaderChange, onDebugSnapshotReaderChange, onSessionStatsChange, onSessionStatsPanelOpen, onOpenSettings, onContextUsageChange, onOpenFile, onFilesUploaded, onOpenSubagent, quoteSelectionEnabled = false, initialPrompt, onInitialPromptConsumed, soundEnabled = true, onSoundToggle, playDoneSound = () => {}, unlockAudio, holdAudio, speech }: Props) {
   const { t } = useI18n();
   const isMobile = useIsMobile();
   const completionNotificationsEnabled = !isHiddenRelation(session?.relation);
@@ -327,6 +332,13 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
   // Only whether a reply is streaming and has content yet: the chunks themselves
   // re-render StreamingReply alone.
   const isStreaming = useStreamingSelector(streamingStore, selectIsStreaming);
+
+  // Listen: the page owns the player (AppShell, so a subagent's panel and this
+  // chat share one bar); this chat only shows its action and its bar. Off while
+  // no server is configured, which hides the action.
+  const speechAvailable = useSpeechAvailability().configured;
+  const listenAction = speechAvailable ? speech?.action : undefined;
+
   const hasStreamingContent = useStreamingSelector(streamingStore, selectHasStreamingContent);
   const getStreamingMessage = useCallback(() => streamingStore.getState().streamingMessage, [streamingStore]);
   const sessionBusy = agentRunning || bashRunning;
@@ -1005,6 +1017,14 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
       const isVisible = hasTurnRef(msg, turnAnchors[idx]);
       const currentRefIdx = visibleRefIndexByMessage.get(idx);
       const keyPrefix = options.keyPrefix ?? "message";
+      // The Listen action's key names the exact text it reads: a final assistant
+      // message shows twice (its process part inside the fold, its answer under
+      // it), and one shared key would make the second press pause the first's
+      // reading instead of starting its own. The session is part of it too: a
+      // side chat is a branch copy that keeps its entries' ids, so the parent's
+      // message and its copy render the same `messageKeys[idx]` — and one player
+      // serves both windows, so only the session tells the two footers apart.
+      const listenKey = `${session?.id ?? sessionIdRef.current ?? ""}:${keyPrefix}:${messageKeys[idx]}`;
       // Not the entry id alone: a message sent or streamed in this run
       // gets its id only when the file is read again (#1184).
       const messageKey = messageKeys[idx];
@@ -1046,6 +1066,8 @@ export function ChatWindow({ session, searchTarget, onSearchTargetHandled, initi
           onCompact={options.recoverTruncation ? handleCompact : undefined}
           isCompacting={options.recoverTruncation ? isCompacting : undefined}
           compactError={options.recoverTruncation ? compactError : undefined}
+          jobKey={listenKey}
+          listen={listenAction}
         />
       );
       const noticeLines = notices.length > 0 ? <TranscriptNoticeLines key={`${keyPrefix}-notices-${messageKey}`} notices={notices} /> : null;
@@ -1225,6 +1247,7 @@ toolClocks,
 modelNames,
 messageCwd,
 finalAnswerViewCache,
+listenAction,
 onOpenFile,
 t,
 session?.id,
@@ -1425,6 +1448,9 @@ turnAnchors,
       >
         <NoticeShelf notices={notices} floating onPauseChange={setNoticePaused} />
       </div>
+
+      {/* The page's bar sits in the main chat; a panel tab only offers the action. */}
+      {speech && !panel && <SpeechBar speech={speech} />}
 
       <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
         {extensionCustomUi && (

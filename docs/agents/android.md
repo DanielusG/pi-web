@@ -1,7 +1,10 @@
 # Android client and its fork-only server routes
 
 The native client (`android/`, Kotlin + Jetpack Compose) is a fork addition: a standalone app that
-talks to the same HTTP + SSE API. `android/README.md` is the source of truth for its features, build
+talks to the same HTTP + SSE API. Its **Text to speech ("Listen")** has a web counterpart sharing
+its sanitizer and its `/v1/audio/speech` request — see [speech.md](speech.md); the Android side
+keeps the native bits the web has no equivalent for (Media3 `MediaSessionService`, background and
+screen-off playback, audio focus). `android/README.md` is the source of truth for its features, build
 and install steps. The web client is unchanged by these routes — every fork-only parameter is
 opt-in, so an older server simply ignores it and a newer one behaves as before without them.
 

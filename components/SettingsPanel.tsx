@@ -37,6 +37,7 @@ import { PluginsConfig } from "./PluginsConfig";
 import { McpConfig } from "./McpConfig";
 import { ConfigButton, ConfigDetailNavigationContext, ConfigSwitch, type ConfigDetailNavigation } from "./SettingsUi";
 import { FontSettings } from "./FontSettings";
+import { SpeechSettingsSection } from "./SpeechSettingsSection";
 
 interface Props {
   cwd: string | null;
@@ -565,6 +566,8 @@ function GeneralSettings({ sessionId, onSessionReloaded, quoteSelectionEnabled, 
           </p>
         )}
       </section>
+
+      <SpeechSettingsSection />
 
       <section className="settings-general-section">
         <h3 className="settings-general-heading">{t("common.language")}</h3>

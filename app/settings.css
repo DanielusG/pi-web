@@ -2085,6 +2085,66 @@
   flex-shrink: 0;
 }
 
+/* Settings › General's Text to speech (components/SpeechSettingsSection.tsx): a
+   labelled field per value, the model and voice side by side, and the save row
+   with the "empty turns it off" note at its left. */
+.settings-tts-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.settings-tts-field > span {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.settings-tts-input {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  outline: none;
+}
+
+.settings-tts-input:focus-visible {
+  border-color: var(--accent);
+}
+
+.settings-tts-input:disabled {
+  color: var(--text-dim);
+}
+
+.settings-tts-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.settings-tts-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.settings-tts-footer .settings-general-description {
+  margin: 0;
+}
+
+@media (max-width: 480px) {
+  .settings-tts-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .settings-general-error {
   margin: 8px 0 0;
   color: #ef4444;

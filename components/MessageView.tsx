@@ -23,6 +23,7 @@ import { isToolCallExpanded, setToolCallExpanded } from "@/lib/tool-call-expansi
 import { isThinkingExpandedByDefault, THINKING_EXPANDED_EVENT } from "@/lib/thinking-expansion-preference";
 import { TurnWrittenFiles } from "./TurnWrittenFiles";
 import type { WrittenFile } from "@/lib/turn-written-files";
+import type { ListenAction } from "@/lib/tts-player";
 import { skillExpansionContent, skillExpansionToCommand } from "@/lib/slash-display";
 import { getToolArgsView, toolSummaryLine } from "@/lib/tool-display";
 import type { SubagentToolDetails } from "@/lib/subagent-extension";
@@ -229,6 +230,10 @@ interface Props {
   turnDurationMs?: number;
   /** Running tool calls' clocks, for the cards still waiting for their result message. */
   toolClocks?: ToolClocks;
+  /** This message's rendering key (lib/message-keys.ts): the Listen action's id for it. */
+  jobKey?: string;
+  /** The Listen action, when a speech server is configured with `/api/tts` (hooks/useSpeechSettings.ts). */
+  listen?: ListenAction;
   onCompact?: () => void;
   isCompacting?: boolean;
   compactError?: string | null;
@@ -299,12 +304,12 @@ function haveSameRelevantToolEntries<T>(
   return true;
 }
 
-export const MessageView = memo(function MessageView({ message, isStreaming, toolResults, toolClocks, modelNames, cwd, onOpenFile, onOpenSubagent, entryId, searchBlock, onFork, forking, onEditContent, onCancelEdit, isEditing, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnDurationMs, onCompact, isCompacting, compactError }: Props) {
+export const MessageView = memo(function MessageView({ message, isStreaming, toolResults, toolClocks, modelNames, cwd, onOpenFile, onOpenSubagent, entryId, searchBlock, onFork, forking, onEditContent, onCancelEdit, isEditing, showTimestamp, prevTimestamp, sessionId, writtenFiles, turnDurationMs, onCompact, isCompacting, compactError, jobKey, listen }: Props) {
   if (message.role === "user") {
     return <UserMessageView message={message as UserMessage} cwd={cwd} onOpenFile={onOpenFile} entryId={entryId} onFork={onFork} forking={forking} onEditContent={onEditContent} onCancelEdit={onCancelEdit} isEditing={isEditing} />;
   }
   if (message.role === "assistant") {
-    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} toolResults={toolResults} toolClocks={toolClocks} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} searchBlock={searchBlock} writtenFiles={writtenFiles} turnDurationMs={turnDurationMs} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} />;
+    return <AssistantMessageView message={message as AssistantMessage} isStreaming={isStreaming} toolResults={toolResults} toolClocks={toolClocks} modelNames={modelNames} cwd={cwd} onOpenFile={onOpenFile} onOpenSubagent={onOpenSubagent} showTimestamp={showTimestamp} prevTimestamp={prevTimestamp} sessionId={sessionId} entryId={entryId} searchBlock={searchBlock} writtenFiles={writtenFiles} turnDurationMs={turnDurationMs} onCompact={onCompact} isCompacting={isCompacting} compactError={compactError} jobKey={jobKey} listen={listen} />;
   }
   if (message.role === "toolResult") {
     // Rendered inline under its toolCall — skip standalone rendering if paired
@@ -343,7 +348,9 @@ export const MessageView = memo(function MessageView({ message, isStreaming, too
     && prev.sessionId === next.sessionId
     && prev.onCompact === next.onCompact
     && prev.isCompacting === next.isCompacting
-    && prev.compactError === next.compactError;
+    && prev.compactError === next.compactError
+    && prev.jobKey === next.jobKey
+    && prev.listen === next.listen;
 });
 
 function UserMessageView({ message, cwd, onOpenFile, entryId, onFork, forking, onEditContent, onCancelEdit, isEditing }: {
@@ -708,6 +715,8 @@ function AssistantMessageView({
   onCompact,
   isCompacting,
   compactError,
+  jobKey,
+  listen,
 }: {
   message: AssistantMessage;
   isStreaming?: boolean;
@@ -727,8 +736,13 @@ function AssistantMessageView({
   onCompact?: () => void;
   isCompacting?: boolean;
   compactError?: string | null;
+  /** This message's rendering key (lib/message-keys.ts): the Listen action's id for it. */
+  jobKey?: string;
+  /** Listen: absent while no speech server is configured, which hides the action. */
+  listen?: ListenAction;
 }) {
   const { t } = useI18n();
+  const isMobile = useIsMobile();
   const time = showTimestamp ? formatTime(message.timestamp) : null;
   const blockItems = useMemo(() => (message.content ?? [])
     .map((block, originalIndex) => ({ block, originalIndex }))
@@ -739,7 +753,14 @@ function AssistantMessageView({
   const truncated = isAssistantTruncated(message, { isStreaming });
   const unansweredTruncation = truncated && !hasAssistantAnswer(message);
   const [hovered, setHovered] = useState(false);
+  // A row whose buttons are keyboard-focused is shown too: `opacity: 0` (with
+  // `pointerEvents: none`) hides a focused Copy/Listen and its focus ring, and
+  // `pointer-events` does not take a button out of the tab order.
+  const [focused, setFocused] = useState(false);
   const [copied, setCopied] = useState(false);
+  // No hover on a touch screen: the row's actions stay visible there, as the
+  // Android client's always-shown footer does. (Copy shares the row.)
+  const showActions = hovered || focused || isMobile;
   const streamStartRef = useRef<StreamRateStart | null>(null);
   const rateKey = streamRateKey(message);
   const streamRateKeyRef = useRef(rateKey);
@@ -811,6 +832,18 @@ function AssistantMessageView({
     stats.push(formatDurationPart(t("chat.turnDuration", { time }), time));
   }
 
+  // The Listen action reads the same text Copy takes, joined the way Copy joins
+  // it (`"\n"`). The Android client joins with a blank line (`ChatItems.kt`), but
+  // `sanitizeForSpeech` collapses blank lines, so both speak the same words; the
+  // join deliberately stays Copy's, whose output must not change. Its key is this
+  // message's rendering key, which is the job's key: unlike the entry id, it is
+  // there before the file is read again, so the bar's message and its footer
+  // agree at once.
+  const listenText = textContent.trim();
+  const listenKey = jobKey ?? entryId ?? "";
+  const listenActive = !!listen?.activeKey && listen.activeKey === listenKey;
+  const listenLoading = !!listen?.loadingKey && listen.loadingKey === listenKey;
+
   const copyContent = () => {
     // A refused copy is silent: no "Copied", and the rejection is handled
     // so it never surfaces as an unhandled one (lib/clipboard.ts).
@@ -880,6 +913,15 @@ function AssistantMessageView({
       style={{ marginBottom: 16 }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
+      // React's focus/blur bubble, so either of the row's buttons keeps the row
+      // visible while the keyboard is on it. Focus moving between the row's own
+      // buttons blurs then refocuses within the wrapper, so the wrapper's own
+      // `contains` decides: only a focus that left it hides the row.
+      onFocus={() => setFocused(true)}
+      onBlur={(event) => {
+        const next = event.relatedTarget as Node | null;
+        if (!next || !event.currentTarget.contains(next)) setFocused(false);
+      }}
     >
       <AssistantMessageHeader
         modelName={message.provider ? getModelDisplayName(message.provider, message.model, modelNames) : undefined}
@@ -989,8 +1031,8 @@ function AssistantMessageView({
               cursor: "pointer",
               fontSize: 11, fontWeight: 400,
               whiteSpace: "nowrap",
-              opacity: hovered ? 1 : 0,
-              pointerEvents: hovered ? "auto" : "none",
+              opacity: showActions ? 1 : 0,
+              pointerEvents: showActions ? "auto" : "none",
               transition: "opacity 0.12s, color 0.12s",
             }}
             onMouseEnter={(e) => { if (!copied) e.currentTarget.style.color = "var(--accent)"; }}
@@ -1007,6 +1049,45 @@ function AssistantMessageView({
               </svg>
             )}
              <span className="message-action-label">{copied ? t("i18n.copied") : t("i18n.copy")}</span>
+          </button>
+        )}
+        {listenText && !isStreaming && listen && (
+          <button
+            onClick={() => listen.onListen(listenKey, listenText)}
+            // Its click pauses the reading it started, resuming it on the next: the bar's × stops it.
+            // `listen.paused` is the message's own state, so a pause shows Play (the click resumes).
+            title={listenActive ? (listen.paused ? t("chat.listenPlay") : t("chat.listenPause")) : t("chat.listenTitle")}
+            aria-label={listenActive ? (listen.paused ? t("chat.listenPlay") : t("chat.listenPause")) : t("chat.listenTitle")}
+            aria-pressed={listenActive}
+            style={{
+              display: "flex", alignItems: "center", gap: 4,
+              padding: "3px 8px", height: 22,
+              background: "none", border: "none",
+              borderRadius: 5,
+              color: listenActive ? "var(--accent)" : "var(--text-dim)",
+              cursor: "pointer",
+              fontSize: 11, fontWeight: 400,
+              whiteSpace: "nowrap",
+              // Stays put while this message is the one being read: the action is the reading's own.
+              opacity: showActions || listenActive ? 1 : 0,
+              pointerEvents: showActions || listenActive ? "auto" : "none",
+              transition: "opacity 0.12s, color 0.12s",
+            }}
+            onMouseEnter={(e) => { if (!listenActive) e.currentTarget.style.color = "var(--accent)"; }}
+            onMouseLeave={(e) => { if (!listenActive) e.currentTarget.style.color = "var(--text-dim)"; }}
+          >
+            {listenLoading ? (
+              <svg className="animate-spin motion-reduce:animate-none" width="11" height="11" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity="0.25" strokeWidth="3" />
+                <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+              </svg>
+            ) : (
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M11 5 6.5 9H3v6h3.5L11 19V5Z" />
+                <path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12" />
+              </svg>
+            )}
+            <span className="message-action-label">{listenActive ? (listen.paused ? t("chat.listenPlay") : t("chat.listenPause")) : t("chat.listen")}</span>
           </button>
         )}
         {time && !isStreaming && (

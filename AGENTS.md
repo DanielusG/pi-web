@@ -113,6 +113,8 @@ app/api/
   skills/search/route.ts           POST skills.sh search
   subagents/settings/route.ts      GET/PUT built-in subagent switch and maxConcurrent
   ask-user/settings/route.ts       GET/PUT the native ask_user_question switch (fork addition — `lib/ask-user-settings.ts`)
+  tts/route.ts                     GET whether the Listen speech server is configured | POST { text } one chunk's audio, fetched server-side and streamed back (fork addition — `lib/tts-settings.ts`)
+  tts/settings/route.ts            GET/PUT the Listen speech server, model, voice and rewrite switch (Settings › General)
   web-auth/route.ts                GET status | POST login | DELETE logout (browser password)
   provider-usage/query/route.ts    POST provider usage quotas
   push/config/route.ts             GET VAPID public key
@@ -272,6 +274,9 @@ components/
   CodemodeToolView.tsx     codemode card: the tool calls its script made
   BranchNavigator.tsx      in-session branch switcher
   ChatMinimap.tsx          scroll minimap beside the message list
+  SpeechBar.tsx            the Listen bar: play/pause, the message's first words, speed, close
+  SpeechSettingsSection.tsx Settings › General's Text to speech: the server, model, voice, rewrite switch
+  AppNotice.tsx            the page's one-line bottom notice (a speech failure outside any chat)
   AgentMiniStrip.tsx       one-row Agents strip above a chat whose family holds subagents or side chats (#1681): chips like the switcher's rows
   LockToggle.tsx           the padlock button: the minimap's preview lock and the Agents strip's lock
   MarkdownBody.tsx         markdown renderer
@@ -315,6 +320,10 @@ lib/ (fork-only additions)
   ask-user-question.ts     client-safe: the native ask_user_question's arguments, validation, answers and the model's text (rpiv-compatible)
   ask-user-extension.ts    the native ask_user_question tool: inline extension, open questions per session, rpiv suppression
   ask-user-settings.ts     ~/.pi/agent/pi-web-ask-user.json: the native ask_user_question switch, off unless enabled
+  tts-settings.ts          client-safe: the speech server's settings shape, address normalization and endpoint, the request body, chunk sizes, speeds, and parseSpeechFailure()
+  tts-settings-file.ts     ~/.pi/agent/pi-web-tts.json: locked read-modify-write of the speech server settings
+  tts-text.ts              client-safe: sanitizeForSpeech() (TtsText.kt ported, no lookbehind) and speechPreview() for the bar
+  tts-player.ts            the Listen engine: one <audio>, chunk queue, play/pause/speed, progress, failure codes
   session-attachments.ts   a prompt's documents saved under <agentDir>/pi-web-attachments/<session id>/, deleted with the session (Android client)
   attachment-prefix.ts     client-safe: the "Attachments from the user" prompt prefix, built and split; the list row strips it
 
@@ -322,6 +331,8 @@ hooks/
   useAgentSession.ts       messages, streaming, SSE, fork/navigate, reconciliation; built-in slash commands (/session, bare /mcp)
   useStreamingSelector.ts  one value of the streaming store (lib/streaming-message.ts): a chunk re-renders only its subscribers
   useAudio.ts              completion sound + AudioContext unlock
+  useSpeechPlayer.ts       the page's Listen player (one message at a time, the bar's state)
+  useSpeechSettings.ts     whether a speech server is configured, shared by every chat
   useDragDrop.ts           chat drop zone: dropped files, folders marked
   useFilesPlacement.ts     per-browser choice: the desktop sidebar's file browser below the sessions or in its own tab
   useGroupDrag.ts          dragging a sidebar project group: mouse threshold, touch/pen long-press, auto-scroll, drop
@@ -365,6 +376,7 @@ Design decisions and traps live in `docs/agents/`, one note per area. Read every
 - [subagents.md](docs/agents/subagents.md): the built-in subagent setting, profiles and their files, run status, completion notifications, the subagent tab, the Agents strip. Files: `lib/subagent*.ts`, `app/api/subagents/**`, `components/AgentsConfig.tsx`, `components/SessionChatPanel.tsx`, `components/AgentMiniStrip.tsx`, `lib/agent-strip-lock.ts`, `components/LockToggle.tsx`.
 - [client-platform.md](docs/agents/client-platform.md): the global shortcuts (Ctrl+Alt+N on macOS's dead-key Option+N and Windows AltGr, Esc stacking), mobile software keyboard and viewport height, the terminal's shell (PowerShell first on Windows), the terminal's extra keys, its own dark/light theme and its font size following the chat's, completion sound, the launcher opening the browser only after the first page is served. Files: `hooks/useKeyboardShortcuts.ts`, `hooks/useViewportHeight.ts`, `hooks/useAudio.ts`, `lib/done-chime.ts`, `terminalShell()` in `lib/terminal-manager.ts`, `components/TerminalExtraKeys.tsx`, `lib/terminal-extra-keys.ts`, `lib/terminal-theme.ts`, `hooks/useTerminalTheme.ts`, `terminalFontSize()` in `hooks/useChatAppearance.ts`, the keyboard-open CSS, `bin/browser-opener.js`, the browser opening in `bin/pi-web.js`.
 - [android.md](docs/agents/android.md): the native Android client and the fork-only server routes it depends on (`/api/agent/running/events`, `?lite=1`, `?toolUpdates=tail`, the paged session list, `/api/sessions/[id]/subagents`, `/api/sessions/find`, `/api/sessions/[id]/attachments`), its inline extension dialog and the composer's attachments (camera, gallery, documents and their prompt prefix). Files: `android/`, `lib/run-status-stream.ts`, `lib/agent-state-lite.ts`, `lib/session-list-page.ts`, `lib/session-find.ts`, `lib/session-attachments.ts`, `lib/attachment-prefix.ts`, `app/api/agent/running/events/route.ts`, `app/api/sessions/[id]/subagents/route.ts`, `app/api/sessions/find/route.ts`, `app/api/sessions/[id]/attachments/route.ts`.
+- [speech.md](docs/agents/speech.md): reading a message aloud (the Android client's TTS in the web): the one speech server in `pi-web-tts.json` and its `/api/tts` routes (fetched server-side, streamed back), `sanitizeForSpeech()` (the Android sanitizer ported, no lookbehind), the page's one player and its chunking, the bar, the Listen action on a final message. Files: `lib/tts-settings*.ts`, `lib/tts-text.ts`, `lib/tts-player.ts`, `app/api/tts/**`, `hooks/useSpeechPlayer.ts`, `hooks/useSpeechSettings.ts`, `components/SpeechBar.tsx`, `components/SpeechSettingsSection.tsx`, `components/AppNotice.tsx`, the `speech` prop of `components/ChatWindow.tsx` and `components/SessionChatPanel.tsx`, the Listen footer in `components/MessageView.tsx`; also before adding anything to the player or the message footer.
 - [chat-ui.md](docs/agents/chat-ui.md): fork UI deviations — the extension dialog rendered inline in the composer slot, the user bubble and tool header geometry, the word-diff and pending-diff previews, the tool summary line, and the memoized markdown body. Files: `components/ChatWindow.tsx`, `components/MessageView.tsx`, `components/MarkdownBody.tsx`, `lib/word-diff.ts`, `lib/edit-preview.ts`, `lib/tool-display.ts`, `app/api/edit-preview/route.ts`.
 
 ---

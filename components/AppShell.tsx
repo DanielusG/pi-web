@@ -29,6 +29,9 @@ import { useIsMobile, useIsNarrowMobile } from "@/hooks/useIsMobile";
 import { useViewportHeight } from "@/hooks/useViewportHeight";
 import { useResizablePanel } from "@/hooks/useResizablePanel";
 import { useAudio } from "@/hooks/useAudio";
+import { useSpeechPlayer } from "@/hooks/useSpeechPlayer";
+import type { SpeechFailure } from "@/lib/tts-player";
+import { AppNotice } from "./AppNotice";
 import { copyText } from "@/lib/clipboard";
 import { getFileName } from "@/lib/file-paths";
 import { buildAtMentionText, buildFileAtMentionsText, buildFileLineMentionText } from "@/lib/file-fuzzy";
@@ -100,6 +103,23 @@ function lastAgentTabId(tabs: readonly { sessionId: string }[]): string | null {
   return last ? `agent:${last.sessionId}` : null;
 }
 
+/**
+ * The Listen notice for a failure: the frame is localized and the reason is
+ * translated at this boundary too (`lib/tts-player.ts` returns a code, never an
+ * English sentence, so a zh page is not handed `the speech server answered …`).
+ * Some reasons cannot be read off the route — the clip a strict browser refused,
+ * a browser that will not play — so those get their own line.
+ */
+function listenFailureNotice(
+  translate: (key: string, params?: Record<string, string | number>) => string,
+  failure: SpeechFailure,
+): string {
+  const reason = failure.code === "upstream"
+    ? translate("ttsError.upstream", { status: failure.status })
+    : translate(`ttsError.${failure.code}`);
+  return translate("chat.listenFailed", { message: reason });
+}
+
 export function AppShell() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -125,6 +145,11 @@ export function AppShell() {
   // also fire for tasks finishing in a non-active workspace whose ChatWindow
   // is not mounted. ChatWindow receives the audio callbacks as props.
   const { soundEnabled, onSoundToggle, playDoneSound, unlockAudio, holdAudio, soundEnabledRef } = useAudio();
+  // Listen (the Android client's TTS) is the page's, like the chime: a subagent's
+  // panel and the main chat both take messages, and one bar controls them all.
+  const [speechError, setSpeechError] = useState<string | null>(null);
+  const speech = useSpeechPlayer((failure) => setSpeechError(listenFailureNotice(translate, failure)));
+  const dismissSpeechError = useCallback(() => setSpeechError(null), []);
   const [quoteSelectionEnabled, setQuoteSelectionEnabled] = useState(false);
   useEffect(() => {
     try {
@@ -2738,6 +2763,7 @@ export function AppShell() {
               playDoneSound={playDoneSound}
               unlockAudio={unlockAudio}
               holdAudio={holdAudio}
+              speech={speech}
             />
           ) : initialCwdStatus === "validating" ? (
             <div
@@ -2940,11 +2966,13 @@ export function AppShell() {
               playDoneSound={playDoneSound}
               unlockAudio={unlockAudio}
               holdAudio={holdAudio}
+              speech={speech}
             />
           )}
         </div>
       </div>
     </div>
+    <AppNotice message={speechError} onDismiss={dismissSpeechError} />
     {settingsSection && (
       <SettingsPanel
         cwd={projectTrustCwd}
