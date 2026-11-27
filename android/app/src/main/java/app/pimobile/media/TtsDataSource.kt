@@ -6,6 +6,7 @@ import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DataSource
 import app.pimobile.data.TtsClient
+import app.pimobile.data.TtsServerFailure
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import okhttp3.MediaType.Companion.toMediaType
@@ -46,13 +47,14 @@ class TtsDataSource(
         call = httpCall
         val response = httpCall.execute()
         if (!response.isSuccessful) {
-            val errorDetails = response.body?.string()?.take(200)?.let { " - $it" }.orEmpty()
             response.close()
-            throw IOException("TTS server error: HTTP ${response.code}$errorDetails")
+            // The status alone travels on: the server's error body can carry this device's
+            // speech address or the words it was asked to read (data/TtsErrors.kt).
+            throw TtsServerFailure.Answered(response.code)
         }
         val responseBody = response.body ?: run {
             response.close()
-            throw IOException("TTS server returned empty body (HTTP ${response.code})")
+            throw TtsServerFailure.EmptyBody(response.code)
         }
         val bodySource = responseBody.source()
         if (position > 0) {

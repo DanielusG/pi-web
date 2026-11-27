@@ -117,16 +117,14 @@ class TtsPlayer(private val context: Context, private val settings: SettingsStor
         override fun onPlayerError(error: PlaybackException) = fail(error)
     }
 
+    /**
+     * One line on what failed. The status the speech server answered is what tells an operator
+     * what to fix — today that is a format the server refuses (it answers 400 to a
+     * `response_format` it does not serve), and Media3's own code would only say
+     * `ERROR_CODE_IO_UNSPECIFIED` (data/TtsErrors.kt).
+     */
     private fun fail(error: PlaybackException) {
-        onError?.invoke(
-            when (error.errorCodeName) {
-                "ERROR_CODE_IO_NETWORK_CONNECTION_FAILED",
-                "ERROR_CODE_IO_NETWORK_CONNECTION_LOST",
-                "ERROR_CODE_IO_NETWORK_TIMEOUT",
-                -> "TTS server unreachable."
-                else -> "TTS playback failed (${error.errorCodeName})."
-            },
-        )
+        onError?.invoke(TtsErrors.messageFor(error.errorCodeName, error.cause))
         stop()
     }
 

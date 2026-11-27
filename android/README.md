@@ -136,9 +136,21 @@ It has **not yet been tested against a real pi-web with a real model.**
 - **Text to speech ("Listen"):**
   - Final assistant messages show a "Listen" action with a speaker icon in the footer.
   - Streaming synthesis against an OpenAI-compatible TTS server (`POST /v1/audio/speech`
-    with `stream: true`). Default: Kokoro-FastAPI on the laptop (`http://192.168.1.11:8880`,
-    model `kokoro`, voice `if_sara`). Audio playback starts in ~0.5 s even for long
-    responses because Kokoro chunks and streams mp3 frames incrementally.
+    with `stream: true`, `response_format: wav_stream`). Default: Kokoro-FastAPI on the laptop
+    (`http://192.168.1.11:8880`, model `kokoro`, voice `if_sara`). `wav_stream` is what the
+    player consumes: a Kokoro server built without ffmpeg refuses `mp3` outright with a 400, and
+    `media/StreamedWavExtractors.kt` turns that format's placeholder header sizes into an unknown
+    duration, which is what ends playback when the audio does.
+  - The whole sanitized message goes in one request and ExoPlayer plays it as it arrives: the
+    first words come with the server's first bytes (measured 1.2–3.8 s against the operator's
+    server), and a long reply never waits for its whole synthesis. There is no chunking here on
+    purpose: the web player plays one chunk's Blob at a time, so it asks for a short first chunk
+    instead (docs/agents/speech.md), while cutting this stream would only add seams it does not
+    need.
+  - A failing Listen says what the server did: "TTS server answered HTTP 400." when it refused
+    the request, "TTS server unreachable." when the stream never started. The server's own error
+    body is neither shown nor logged, since it can name the configured address and the words being
+    read (`data/TtsErrors.kt`).
   - While active, a floating Telegram-style bar appears below the header with play/pause,
     preview title, speed selector (0.5x, 1x, 1.2x, 1.5x, 1.7x, 2x), and a stop/close button.
   - Changing playback speed happens client-side without re-synthesizing, and the last chosen
@@ -286,6 +298,7 @@ app/src/main/java/app/pimobile/
   data/TtsClient.kt        TTS streaming request builder (OpenAI-compatible /v1/audio/speech)
   data/TtsText.kt          markdown sanitizer for speech (drops code fences, markers)
   data/TtsPlayer.kt        app-level TTS coordinator, MediaController binding, UI state
+  data/TtsErrors.kt        the speech server's typed failures and the snackbar's one line
   media/TtsDataSource.kt   Media3 DataSource streaming POST /v1/audio/speech directly to ExoPlayer
   service/TtsPlaybackService.kt foreground MediaSessionService + ExoPlayer
   data/Json.kt             lenient JsonObject accessors
